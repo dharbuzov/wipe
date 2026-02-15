@@ -11,6 +11,16 @@ Core idea: **deliver now, wipe immediately**.
 - **Client-side crypto**: Ed25519 + X25519 + ChaCha20-Poly1305
 - **Terminal-first**: simple CLI workflow
 
+## Relay Concept
+
+The relay is a **dumb pipe**:
+
+- Accepts TCP connections
+- Forwards messages only
+- Never decrypts, never verifies
+- Keeps only in-memory connection state
+- Drops messages if the recipient is offline
+
 ## Quickstart
 
 Start the relay (default port 7331):
