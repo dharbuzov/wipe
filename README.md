@@ -1,15 +1,15 @@
 # WIPE
 
-WIPE is a privacy-first, ephemeral, relay-based messenger.
+WIPE is a privacy-first, **direct-message only** messenger with a dumb relay and strong client-side crypto.
 
-Core idea: deliver now, wipe immediately.
+Core idea: **deliver now, wipe immediately**.
 
-## Principles
+## Why WIPE
 
-- Ephemeral by design (no history, no persistence)
-- Dumb relays (forward only)
-- Clients handle crypto
-- Terminal-first UX
+- **No history**: nothing is stored, nothing to leak later
+- **Dumb relay**: forwards only, never decrypts
+- **Client-side crypto**: Ed25519 + X25519 + ChaCha20-Poly1305
+- **Terminal-first**: simple CLI workflow
 
 ## Quickstart
 
@@ -31,63 +31,45 @@ Connect to a relay:
 /connect localhost
 ```
 
-Example session:
+## Trust + Message Flow (E2E)
 
-```
-/id
-/trust <wipe-token> alice
-/msg @alice hello
-/panic
-```
-
-Default port:
-- If no port is provided, the client appends :7331
-
-## Protocol Summary
-
-WIPE-MINI uses one-line messages:
-
-W0|TYPE|FROM|TO|DATA
-
-See full spec: docs/PROTOCOL.md
-
-## Crypto Summary
-
-- X25519 for key agreement
-- ChaCha20-Poly1305 for encryption
-- Ed25519 signatures (required)
-
-See details: docs/CRYPTO.md
-
-## Crypto (Short)
-
-WIPE uses client-side cryptography. Relays never decrypt or verify; they only route. Identities are Ed25519 keys shared out-of-band, direct messages use X25519 + HKDF-SHA256 to derive a ChaCha20-Poly1305 key, and DATA carries the encrypted payload as Base64.
-
-## How To Send E2E Messages
-
-1) Start relay and two clients (two terminals).
-2) On each client, run:
+1) On each client, print your identity and token:
 ```
 /id
 ```
-3) Copy the `wipe_token` from client A and trust it on client B:
+
+2) Exchange tokens out-of-band and trust each other:
 ```
 /trust <wipe-token> alice
 ```
-4) Do the same in reverse (client B token -> client A trust).
-5) Send an encrypted DM using alias or fingerprint:
+
+3) Send an encrypted DM:
 ```
 /msg @alice hello
-```
-or
-```
-/msg @pk:<fingerprint> hello
 ```
 
 Notes:
-- Only direct messages exist (no rooms).
-- Unencrypted messages are rejected by the client.
-- Aliases are local only; the wire always uses `@pk:<fingerprint>`.
+- **Only direct messages exist** (no rooms).
+- **Unencrypted messages are rejected** by the client.
+- Aliases are local-only; the wire always uses `@pk:<fingerprint>`.
+
+## Protocol + Crypto (Short)
+
+Wire format:
+
+```
+W0|TYPE|FROM|TO|DATA
+```
+
+Crypto summary:
+- X25519 for key agreement
+- HKDF-SHA256 for key derivation
+- ChaCha20-Poly1305 for encryption
+- Ed25519 signatures **required**
+
+See:
+- `docs/PROTOCOL.md`
+- `docs/CRYPTO.md`
 
 ## Diagrams
 
@@ -102,6 +84,18 @@ sequenceDiagram
     R-->>C: W0|SYS|server|@pk:A|BASE64("ok")
 ```
 
+### Token Trust (Client UX)
+
+```mermaid
+sequenceDiagram
+    participant A as Client A
+    participant B as Client B
+    A->>A: /id → wipe_token
+    A-->>B: share wipe_token (OOB)
+    B->>B: /trust <wipe-token> alice
+    B->>B: alias "alice" → pk:...
+```
+
 ### Direct Message (Encrypted)
 
 ```mermaid
@@ -109,7 +103,7 @@ sequenceDiagram
     participant A as Client A
     participant R as Relay
     participant B as Client B
-    Note over A,B: OOB share Ed25519 + X25519 public keys
+    Note over A,B: OOB share WIPE tokens
     A->>A: shared_secret = X25519(skA, pkB)
     A->>A: key = HKDF-SHA256(shared_secret, "WIPE-DM-v1")
     A->>R: W0|MSG|pk:A|@pk:B|BASE64(nonce||ciphertext||tag||sig)
@@ -130,7 +124,7 @@ sequenceDiagram
 
 ## Documentation
 
-- docs/PROTOCOL.md
-- docs/COMMANDS.md
-- docs/ARCHITECTURE.md
-- docs/CRYPTO.md
+- `docs/PROTOCOL.md`
+- `docs/COMMANDS.md`
+- `docs/ARCHITECTURE.md`
+- `docs/CRYPTO.md`
