@@ -8,11 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-)
 
-import (
+	"github.com/dharbuzov/tmsg/internal/commands"
 	"github.com/dharbuzov/tmsg/internal/logging"
-	"github.com/dharbuzov/tmsg/internal/protocol"
 )
 
 // New creates a server with initial state.
@@ -68,6 +66,9 @@ func (s *Server) handleConn(conn net.Conn) {
 	scanner := bufio.NewScanner(conn)
 	for scanner.Scan() {
 		line := strings.TrimRight(scanner.Text(), "\r")
+		if logging.DevMode() {
+			s.log.Printf("proto=rx line=%q", line)
+		}
 		if err := s.handleLine(session, line); err != nil {
 			s.sendLine(session, "ERR "+err.Error())
 		}
@@ -77,19 +78,23 @@ func (s *Server) handleConn(conn net.Conn) {
 }
 
 func (s *Server) handleLine(session *ClientSession, line string) error {
-	cmd, err := protocol.ParseLine(line)
+	cmd, err := commands.ParseLine(line)
 	if err != nil {
 		return err
 	}
 
+	if logging.DevMode() {
+		s.log.Printf("proto=cmd type=%s args=%q", cmd.Type, cmd.Args)
+	}
+
 	switch cmd.Type {
-	case protocol.CommandHelp:
+	case commands.CommandHelp:
 		s.log.Printf("intent=help id=%s", session.ID)
 		s.sendLine(session, helpText())
-	case protocol.CommandList:
+	case commands.CommandList:
 		s.log.Printf("intent=list id=%s", session.ID)
 		s.sendLine(session, s.listRooms())
-	case protocol.CommandJoin:
+	case commands.CommandJoin:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /join <room>")
 		}
@@ -97,10 +102,10 @@ func (s *Server) handleLine(session *ClientSession, line string) error {
 		s.log.Printf("intent=join id=%s room=%s", session.ID, room)
 		s.joinRoom(session, room)
 		s.sendLine(session, "OK joined "+room)
-	case protocol.CommandWho:
+	case commands.CommandWho:
 		s.log.Printf("intent=who id=%s room=%s", session.ID, session.CurrentRoom)
 		s.sendLine(session, s.listRoomMembers(session))
-	case protocol.CommandMsg:
+	case commands.CommandMsg:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /msg <text>")
 		}
@@ -109,11 +114,11 @@ func (s *Server) handleLine(session *ClientSession, line string) error {
 			return nil
 		}
 		return s.broadcastMessage(session, cmd.Args[0])
-	case protocol.CommandQuit:
+	case commands.CommandQuit:
 		s.log.Printf("intent=quit id=%s", session.ID)
 		s.sendLine(session, "Bye.")
 		s.disconnect(session)
-	case protocol.CommandNick:
+	case commands.CommandNick:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /nick <name>")
 		}
@@ -121,7 +126,7 @@ func (s *Server) handleLine(session *ClientSession, line string) error {
 		s.log.Printf("intent=nick id=%s nick=%s", session.ID, nick)
 		s.setNickname(session, nick)
 		s.sendLine(session, "OK nickname set to "+session.Nickname)
-	case protocol.CommandStatus:
+	case commands.CommandStatus:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /status <value>")
 		}
@@ -131,7 +136,7 @@ func (s *Server) handleLine(session *ClientSession, line string) error {
 		if session.CurrentRoom != "" {
 			s.broadcastSystem(session.CurrentRoom, session.Nickname+" is now "+status)
 		}
-	case protocol.CommandDirect:
+	case commands.CommandDirect:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /direct <nickname>")
 		}
@@ -148,7 +153,7 @@ func (s *Server) handleLine(session *ClientSession, line string) error {
 		s.addPending(session.ID, target.ID)
 		s.sendLine(target, session.Nickname+" wants to start a direct conversation with you")
 		s.sendLine(session, "direct request sent to "+targetNick)
-	case protocol.CommandAccept:
+	case commands.CommandAccept:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /accept <nickname>")
 		}
@@ -165,7 +170,7 @@ func (s *Server) handleLine(session *ClientSession, line string) error {
 		s.removePending(target.ID, session.ID)
 		s.sendLine(target, session.Nickname+" accepted your direct request")
 		s.sendLine(session, "you accepted the direct request from "+targetNick)
-	case protocol.CommandIgnore:
+	case commands.CommandIgnore:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /ignore <nickname>")
 		}
@@ -182,7 +187,7 @@ func (s *Server) handleLine(session *ClientSession, line string) error {
 		s.removePending(target.ID, session.ID)
 		s.sendLine(target, session.Nickname+" ignored your direct request")
 		s.sendLine(session, "you ignored the direct request from "+targetNick)
-	case protocol.CommandPanic:
+	case commands.CommandPanic:
 		s.handlePanic(session)
 	default:
 		return errors.New("unsupported command")
@@ -292,12 +297,12 @@ func (s *Server) broadcastMessage(session *ClientSession, text string) error {
 		return errors.New("join a room first with /join <room>")
 	}
 
-	msg := protocol.Message{
+	msg := commands.Message{
 		Room:   session.CurrentRoom,
 		Sender: session.Nickname,
 		Text:   text,
 	}
-	line := protocol.FormatMessage(msg)
+	line := commands.FormatMessage(msg)
 
 	s.state.mu.RLock()
 	room, ok := s.state.Rooms[session.CurrentRoom]
@@ -374,6 +379,9 @@ func (s *Server) sendLine(session *ClientSession, line string) {
 	if atomic.LoadInt32(&session.Closed) == 1 {
 		return
 	}
+	if logging.DevMode() {
+		s.log.Printf("proto=tx line=%q", line)
+	}
 	select {
 	case session.Outbound <- line:
 	default:
@@ -444,12 +452,12 @@ func (s *Server) broadcastSystem(roomName string, text string) {
 	if roomName == "" {
 		return
 	}
-	msg := protocol.Message{
+	msg := commands.Message{
 		Room:   roomName,
 		Sender: "system",
 		Text:   text,
 	}
-	line := protocol.FormatMessage(msg)
+	line := commands.FormatMessage(msg)
 	size := s.broadcastToRoom(roomName, line)
 	if size > 0 && logging.DevMode() {
 		s.log.Printf("action=system room=%s size=%d text=%s", roomName, size, text)

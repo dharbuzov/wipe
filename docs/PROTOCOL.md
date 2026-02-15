@@ -204,6 +204,14 @@ Relay may respond with another PING or ignore. Used to keep NAT bindings alive.
 
 ---
 
+## Implementation Notes
+
+- Parsing/encoding treats DATA as Base64 for all message types except PING.
+- For PING, DATA must be the literal "-" (no payload).
+- The only supported protocol version is "W0".
+
+---
+
 ## Panic Semantics
 
 /panic is a client-side operation.
