@@ -70,7 +70,7 @@ Only five message types exist:
 | Type | Purpose |
 |---|---|
 | HELLO | Identity announcement |
-| MSG | Chat message (room or DM) |
+| MSG | Direct message (DM) |
 | SYS | System events |
 | ERR | Errors |
 | PING | Keepalive |
@@ -123,9 +123,11 @@ Relay behavior:
 
 W0|MSG|pk:A|@pk:B|BASE64("hello")
 
+Note: The current WIPE client disables plaintext messages and only accepts encrypted payloads.
+
 ### Encrypted (v1)
 
-W0|MSG|pk:A|@pk:B|BASE64(nonce || ciphertext || auth_tag [|| signature])
+W0|MSG|pk:A|@pk:B|BASE64(nonce || ciphertext || auth_tag || signature)
 
 Relay behavior:
 - If recipient is online -> forward
@@ -139,10 +141,35 @@ Relay behavior:
 When encryption is enabled, DATA is interpreted as:
 
 ```
-BASE64( nonce || ciphertext || auth_tag [|| signature] )
+BASE64( nonce || ciphertext || auth_tag || signature )
 ```
 
 See `docs/CRYPTO.md` for the full cryptographic specification, key agreement, and signature rules.
+
+---
+
+## Trust Tokens (Client UX)
+
+Clients exchange a single WIPE token out-of-band to establish trust. The relay is not involved.
+
+Token format:
+
+```
+wipe1:<base64url(json)>
+```
+
+Payload fields:
+
+```
+{
+  "v": 1,
+  "fp": "pk:<fingerprint>",
+  "ed25519": "<base64(ed25519_public_bytes)>",
+  "x25519": "<base64(x25519_public_bytes)>"
+}
+```
+
+Tokens contain only public data and are safe to share over insecure channels.
 
 ---
 

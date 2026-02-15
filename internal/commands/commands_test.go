@@ -22,9 +22,6 @@ func TestParseLineCommands(t *testing.T) {
 		arg   string
 	}{
 		{"/help", CommandHelp, ""},
-		{"/list", CommandList, ""},
-		{"/join room", CommandJoin, "room"},
-		{"/who", CommandWho, ""},
 		{"/msg hi", CommandMsg, "hi"},
 		{"/quit", CommandQuit, ""},
 		{"/nick bob", CommandNick, "bob"},

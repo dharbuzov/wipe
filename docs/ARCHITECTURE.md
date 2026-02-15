@@ -22,14 +22,13 @@ WIPE has two roles:
 ## Client responsibilities
 
 - Connect to a relay
-- Manage nickname, rooms, status
+- Manage nickname, status
 - Handle direct requests and DMs
-- Perform cryptography (future target)
+- Perform cryptography for all direct messages
 
 ## State (current implementation)
 
 - Connected clients (in memory)
-- Rooms and membership (in memory)
 - Pending direct requests (in memory)
 - Status per client (in memory)
 
@@ -47,14 +46,14 @@ WIPE uses client-side cryptography. The relay never sees plaintext.
 
 Status:
 - This repository contains a minimal learning implementation.
-- Cryptography is a documented target behavior, not fully implemented here.
+- Cryptography is implemented for direct messages.
 
 ### Primitives
 
 - Identity: Ed25519
 - Key agreement: X25519
 - Encryption: ChaCha20-Poly1305
-- Optional signatures: Ed25519
+- Required signatures: Ed25519
 
 ### Key Agreement
 
@@ -81,9 +80,9 @@ nonce || ciphertext || auth_tag
 
 All encoded as Base64 in the WIPE-MINI DATA field.
 
-### Optional Signatures
+### Signatures
 
-If used, Ed25519 signatures are appended to the payload:
+Ed25519 signatures are appended to the payload:
 
 DATA = BASE64(nonce || ciphertext || tag || signature)
 

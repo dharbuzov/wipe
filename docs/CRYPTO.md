@@ -100,3 +100,11 @@ Does NOT protect against:
 Relay-visible metadata:
 
 - `FROM`, `TO`, message type, timing, and size (DATA length).
+
+## Manual Test (No Automated Client Tests)
+
+1. Start relay: `go run cmd/server/main.go`
+2. Run two clients: `go run cmd/client/main.go` (in two terminals)
+3. On each client, run `/id` and copy the `wipe_token`.
+4. On each client, trust the other side using `/trust <wipe-token> <alias>`.
+5. Send DM using `/msg @alias hello` (or `/msg @pk:<fingerprint> hello`).

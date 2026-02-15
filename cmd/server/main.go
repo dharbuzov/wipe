@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/dharbuzov/tmsg/internal/logging"
-	"github.com/dharbuzov/tmsg/internal/server"
+	"github.com/dharbuzov/wipe/internal/logging"
+	"github.com/dharbuzov/wipe/internal/server"
 )
 
 func main() {

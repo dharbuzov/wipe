@@ -1,3 +1,7 @@
-module github.com/dharbuzov/tmsg
+module github.com/dharbuzov/wipe
 
-go 1.23.2
+go 1.24.0
+
+require golang.org/x/crypto v0.47.0
+
+require golang.org/x/sys v0.40.0 // indirect

@@ -34,13 +34,9 @@ Connect to a relay:
 Example session:
 
 ```
-/nick neon-fox
-/join lobby
-hello everyone
-@sam are you here?
-/status coding
-/direct sam
-/accept sam
+/id
+/trust <wipe-token> alice
+/msg @alice hello
 /panic
 ```
 
@@ -67,6 +63,32 @@ See details: docs/CRYPTO.md
 
 WIPE uses client-side cryptography. Relays never decrypt or verify; they only route. Identities are Ed25519 keys shared out-of-band, direct messages use X25519 + HKDF-SHA256 to derive a ChaCha20-Poly1305 key, and DATA carries the encrypted payload as Base64.
 
+## How To Send E2E Messages
+
+1) Start relay and two clients (two terminals).
+2) On each client, run:
+```
+/id
+```
+3) Copy the `wipe_token` from client A and trust it on client B:
+```
+/trust <wipe-token> alice
+```
+4) Do the same in reverse (client B token -> client A trust).
+5) Send an encrypted DM using alias or fingerprint:
+```
+/msg @alice hello
+```
+or
+```
+/msg @pk:<fingerprint> hello
+```
+
+Notes:
+- Only direct messages exist (no rooms).
+- Unencrypted messages are rejected by the client.
+- Aliases are local only; the wire always uses `@pk:<fingerprint>`.
+
 ## Diagrams
 
 ### Connect + HELLO
@@ -80,18 +102,7 @@ sequenceDiagram
     R-->>C: W0|SYS|server|@pk:A|BASE64("ok")
 ```
 
-### Direct Message
-
-```mermaid
-sequenceDiagram
-    participant A as Client A
-    participant R as Relay
-    participant B as Client B
-    A->>R: W0|MSG|pk:A|@pk:B|BASE64("hello")
-    R->>B: W0|MSG|pk:A|@pk:B|BASE64("hello")
-```
-
-### Encrypted Direct Message (Crypto)
+### Direct Message (Encrypted)
 
 ```mermaid
 sequenceDiagram

@@ -10,9 +10,6 @@ type Type string
 
 const (
 	CommandHelp   Type = "HELP"
-	CommandList   Type = "LIST"
-	CommandJoin   Type = "JOIN"
-	CommandWho    Type = "WHO"
 	CommandMsg    Type = "MSG"
 	CommandQuit   Type = "QUIT"
 	CommandNick   Type = "NICK"
@@ -30,21 +27,9 @@ type Command struct {
 	Raw  string
 }
 
-// Message is the server-side broadcast payload.
-type Message struct {
-	Room   string
-	Sender string
-	Text   string
-}
-
 // Parser converts input lines into commands.
 type Parser interface {
 	ParseLine(line string) (Command, error)
-}
-
-// Formatter renders messages for client display.
-type Formatter interface {
-	FormatMessage(msg Message) string
 }
 
 // DefaultParser implements a minimal line-based parser.
@@ -83,12 +68,6 @@ func ParseLine(line string) (Command, error) {
 	switch strings.ToLower(verb) {
 	case "help":
 		return Command{Type: CommandHelp, Args: args, Raw: line}, nil
-	case "list":
-		return Command{Type: CommandList, Args: args, Raw: line}, nil
-	case "join":
-		return Command{Type: CommandJoin, Args: args, Raw: line}, nil
-	case "who":
-		return Command{Type: CommandWho, Args: args, Raw: line}, nil
 	case "msg":
 		return Command{Type: CommandMsg, Args: args, Raw: line}, nil
 	case "quit":
@@ -108,20 +87,4 @@ func ParseLine(line string) (Command, error) {
 	default:
 		return Command{}, errors.New("unknown command")
 	}
-}
-
-// DefaultFormatter renders messages for client display.
-type DefaultFormatter struct{}
-
-// FormatMessage renders a message for display.
-func (DefaultFormatter) FormatMessage(msg Message) string {
-	return FormatMessage(msg)
-}
-
-// FormatMessage is a helper to format a message.
-func FormatMessage(msg Message) string {
-	if msg.Room == "" {
-		return msg.Sender + ": " + msg.Text
-	}
-	return "[" + msg.Room + "] " + msg.Sender + ": " + msg.Text
 }
