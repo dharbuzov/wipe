@@ -1,0 +1,30 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary and coverage
+*.test
+*.out
+coverage*.out
+*.prof
+*.pprof
+
+# Go workspace and build artifacts
+go.work
+go.work.sum
+/bin/
+/dist/
+/build/
+
+# Dependency directories (if any)
+/vendor/
+
+# IDE/editor
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
