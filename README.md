@@ -20,6 +20,7 @@ The relay is a **dumb pipe**:
 - Never decrypts, never verifies
 - Keeps only in-memory connection state
 - Drops messages if the recipient is offline
+- Anyone can deploy a relay on their own server with a static IP
 
 ## Quickstart
 
@@ -38,7 +39,7 @@ go run cmd/client/main.go
 Connect to a relay:
 
 ```
-/connect localhost
+/connect <host[:port]>
 ```
 
 ## Trust + Message Flow (E2E)
