@@ -59,9 +59,13 @@ See full spec: docs/PROTOCOL.md
 
 - X25519 for key agreement
 - ChaCha20-Poly1305 for encryption
-- Optional Ed25519 signatures
+- Ed25519 signatures (required)
 
-See details: docs/ARCHITECTURE.md
+See details: docs/CRYPTO.md
+
+## Crypto (Short)
+
+WIPE uses client-side cryptography. Relays never decrypt or verify; they only route. Identities are Ed25519 keys shared out-of-band, direct messages use X25519 + HKDF-SHA256 to derive a ChaCha20-Poly1305 key, and DATA carries the encrypted payload as Base64.
 
 ## Diagrams
 
@@ -87,6 +91,21 @@ sequenceDiagram
     R->>B: W0|MSG|pk:A|@pk:B|BASE64("hello")
 ```
 
+### Encrypted Direct Message (Crypto)
+
+```mermaid
+sequenceDiagram
+    participant A as Client A
+    participant R as Relay
+    participant B as Client B
+    Note over A,B: OOB share Ed25519 + X25519 public keys
+    A->>A: shared_secret = X25519(skA, pkB)
+    A->>A: key = HKDF-SHA256(shared_secret, "WIPE-DM-v1")
+    A->>R: W0|MSG|pk:A|@pk:B|BASE64(nonce||ciphertext||tag||sig)
+    R->>B: W0|MSG|pk:A|@pk:B|BASE64(nonce||ciphertext||tag||sig)
+    B->>B: verify sig, decrypt
+```
+
 ### Panic (optional)
 
 ```mermaid
@@ -103,3 +122,4 @@ sequenceDiagram
 - docs/PROTOCOL.md
 - docs/COMMANDS.md
 - docs/ARCHITECTURE.md
+- docs/CRYPTO.md

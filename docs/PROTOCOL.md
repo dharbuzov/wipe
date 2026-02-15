@@ -125,7 +125,7 @@ W0|MSG|pk:A|@pk:B|BASE64("hello")
 
 ### Encrypted (v1)
 
-W0|MSG|pk:A|@pk:B|BASE64(nonce || ciphertext || tag)
+W0|MSG|pk:A|@pk:B|BASE64(nonce || ciphertext || auth_tag [|| signature])
 
 Relay behavior:
 - If recipient is online -> forward
@@ -134,42 +134,15 @@ Relay behavior:
 
 ---
 
-## Cryptography Details
+## Encrypted Payloads (WIPE v1)
 
-### Key Agreement
+When encryption is enabled, DATA is interpreted as:
 
-For each direct peer:
+```
+BASE64( nonce || ciphertext || auth_tag [|| signature] )
+```
 
-shared_secret = X25519(sk_A, pk_B)
-
-- Stored in memory only
-- Can be recomputed at any time
-- Never persisted
-
-### Encryption
-
-Algorithm: ChaCha20-Poly1305
-
-For each message:
-- Generate random 96-bit nonce
-- Encrypt plaintext
-- Produce authenticated ciphertext
-
-Payload format:
-
-nonce || ciphertext || auth_tag
-
-All encoded as Base64 in DATA.
-
-### Authentication (Optional but Recommended)
-
-Messages may be signed using Ed25519:
-
-signature = Sign(sk_A, ciphertext)
-
-Signature may be appended to payload:
-
-DATA = BASE64(nonce || ciphertext || tag || signature)
+See `docs/CRYPTO.md` for the full cryptographic specification, key agreement, and signature rules.
 
 ---
 
