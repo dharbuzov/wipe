@@ -8,18 +8,16 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-)
 
-import (
-	"github.com/dharbuzov/tmsg/internal/logging"
-	"github.com/dharbuzov/tmsg/internal/protocol"
+	"github.com/dharbuzov/wipe/internal/commands"
+	"github.com/dharbuzov/wipe/internal/logging"
+	wire "github.com/dharbuzov/wipe/internal/protocol"
 )
 
 // New creates a server with initial state.
 func New(cfg Config) *Server {
 	st := &State{
 		Clients: make(map[string]*ClientSession),
-		Rooms:   make(map[string]*Room),
 		Pending: make(map[string]map[string]bool),
 	}
 
@@ -68,6 +66,10 @@ func (s *Server) handleConn(conn net.Conn) {
 	scanner := bufio.NewScanner(conn)
 	for scanner.Scan() {
 		line := strings.TrimRight(scanner.Text(), "\r")
+		s.logInbound(session, line)
+		if logging.DevMode() {
+			s.log.Printf("proto=rx line=%q", line)
+		}
 		if err := s.handleLine(session, line); err != nil {
 			s.sendLine(session, "ERR "+err.Error())
 		}
@@ -77,43 +79,33 @@ func (s *Server) handleConn(conn net.Conn) {
 }
 
 func (s *Server) handleLine(session *ClientSession, line string) error {
-	cmd, err := protocol.ParseLine(line)
+	cmd, err := commands.ParseLine(line)
 	if err != nil {
 		return err
 	}
 
+	if logging.DevMode() {
+		s.log.Printf("proto=cmd type=%s args=%q", cmd.Type, cmd.Args)
+	}
+
 	switch cmd.Type {
-	case protocol.CommandHelp:
+	case commands.CommandHelp:
 		s.log.Printf("intent=help id=%s", session.ID)
 		s.sendLine(session, helpText())
-	case protocol.CommandList:
-		s.log.Printf("intent=list id=%s", session.ID)
-		s.sendLine(session, s.listRooms())
-	case protocol.CommandJoin:
-		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
-			return errors.New("usage: /join <room>")
-		}
-		room := strings.TrimSpace(cmd.Args[0])
-		s.log.Printf("intent=join id=%s room=%s", session.ID, room)
-		s.joinRoom(session, room)
-		s.sendLine(session, "OK joined "+room)
-	case protocol.CommandWho:
-		s.log.Printf("intent=who id=%s room=%s", session.ID, session.CurrentRoom)
-		s.sendLine(session, s.listRoomMembers(session))
-	case protocol.CommandMsg:
+	case commands.CommandMsg:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /msg <text>")
 		}
-		s.log.Printf("intent=msg id=%s room=%s", session.ID, session.CurrentRoom)
+		s.log.Printf("intent=msg id=%s", session.ID)
 		if handled := s.handleDirectMessage(session, cmd.Args[0]); handled {
 			return nil
 		}
-		return s.broadcastMessage(session, cmd.Args[0])
-	case protocol.CommandQuit:
+		return errors.New("direct messages only; use @pk:<fingerprint> <text>")
+	case commands.CommandQuit:
 		s.log.Printf("intent=quit id=%s", session.ID)
 		s.sendLine(session, "Bye.")
 		s.disconnect(session)
-	case protocol.CommandNick:
+	case commands.CommandNick:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /nick <name>")
 		}
@@ -121,17 +113,14 @@ func (s *Server) handleLine(session *ClientSession, line string) error {
 		s.log.Printf("intent=nick id=%s nick=%s", session.ID, nick)
 		s.setNickname(session, nick)
 		s.sendLine(session, "OK nickname set to "+session.Nickname)
-	case protocol.CommandStatus:
+	case commands.CommandStatus:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /status <value>")
 		}
 		status := strings.TrimSpace(cmd.Args[0])
 		s.log.Printf("intent=status id=%s status=%s", session.ID, status)
 		s.setStatus(session, status)
-		if session.CurrentRoom != "" {
-			s.broadcastSystem(session.CurrentRoom, session.Nickname+" is now "+status)
-		}
-	case protocol.CommandDirect:
+	case commands.CommandDirect:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /direct <nickname>")
 		}
@@ -148,7 +137,7 @@ func (s *Server) handleLine(session *ClientSession, line string) error {
 		s.addPending(session.ID, target.ID)
 		s.sendLine(target, session.Nickname+" wants to start a direct conversation with you")
 		s.sendLine(session, "direct request sent to "+targetNick)
-	case protocol.CommandAccept:
+	case commands.CommandAccept:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /accept <nickname>")
 		}
@@ -165,7 +154,7 @@ func (s *Server) handleLine(session *ClientSession, line string) error {
 		s.removePending(target.ID, session.ID)
 		s.sendLine(target, session.Nickname+" accepted your direct request")
 		s.sendLine(session, "you accepted the direct request from "+targetNick)
-	case protocol.CommandIgnore:
+	case commands.CommandIgnore:
 		if len(cmd.Args) == 0 || strings.TrimSpace(cmd.Args[0]) == "" {
 			return errors.New("usage: /ignore <nickname>")
 		}
@@ -182,7 +171,7 @@ func (s *Server) handleLine(session *ClientSession, line string) error {
 		s.removePending(target.ID, session.ID)
 		s.sendLine(target, session.Nickname+" ignored your direct request")
 		s.sendLine(session, "you ignored the direct request from "+targetNick)
-	case protocol.CommandPanic:
+	case commands.CommandPanic:
 		s.handlePanic(session)
 	default:
 		return errors.New("unsupported command")
@@ -215,113 +204,6 @@ func (s *Server) removeClient(session *ClientSession) {
 	delete(s.state.Clients, session.ID)
 }
 
-func (s *Server) joinRoom(session *ClientSession, roomName string) {
-	s.state.mu.Lock()
-	prevRoom := session.CurrentRoom
-	if session.CurrentRoom != "" {
-		if room, ok := s.state.Rooms[session.CurrentRoom]; ok {
-			delete(room.Members, session.ID)
-			if len(room.Members) == 0 {
-				delete(s.state.Rooms, room.Name)
-			}
-		}
-	}
-
-	room, ok := s.state.Rooms[roomName]
-	if !ok {
-		room = &Room{
-			Name:    roomName,
-			Members: make(map[string]*ClientSession),
-		}
-		s.state.Rooms[roomName] = room
-	}
-
-	room.Members[session.ID] = session
-	session.CurrentRoom = roomName
-	if logging.DevMode() {
-		s.log.Printf("action=joined id=%s room=%s", session.ID, roomName)
-	}
-	s.state.mu.Unlock()
-
-	if prevRoom != "" && prevRoom != roomName {
-		s.broadcastSystem(prevRoom, session.Nickname+" left the room")
-	}
-	s.broadcastSystem(roomName, session.Nickname+" joined the room")
-	if session.Status != "" {
-		s.broadcastSystem(roomName, session.Nickname+" is "+session.Status)
-	}
-}
-
-func (s *Server) listRooms() string {
-	s.state.mu.RLock()
-	defer s.state.mu.RUnlock()
-
-	if len(s.state.Rooms) == 0 {
-		return "No rooms."
-	}
-
-	names := make([]string, 0, len(s.state.Rooms))
-	for name := range s.state.Rooms {
-		names = append(names, name)
-	}
-	return "Rooms: " + strings.Join(names, ", ")
-}
-
-func (s *Server) listRoomMembers(session *ClientSession) string {
-	if session.CurrentRoom == "" {
-		return "You are not in a room."
-	}
-
-	s.state.mu.RLock()
-	defer s.state.mu.RUnlock()
-
-	room, ok := s.state.Rooms[session.CurrentRoom]
-	if !ok || len(room.Members) == 0 {
-		return "No users in room."
-	}
-
-	names := make([]string, 0, len(room.Members))
-	for _, member := range room.Members {
-		names = append(names, member.Nickname)
-	}
-	return "Users: " + strings.Join(names, ", ")
-}
-
-func (s *Server) broadcastMessage(session *ClientSession, text string) error {
-	if session.CurrentRoom == "" {
-		return errors.New("join a room first with /join <room>")
-	}
-
-	msg := protocol.Message{
-		Room:   session.CurrentRoom,
-		Sender: session.Nickname,
-		Text:   text,
-	}
-	line := protocol.FormatMessage(msg)
-
-	s.state.mu.RLock()
-	room, ok := s.state.Rooms[session.CurrentRoom]
-	if !ok {
-		s.state.mu.RUnlock()
-		return errors.New("room not found")
-	}
-
-	members := make([]*ClientSession, 0, len(room.Members))
-	for _, member := range room.Members {
-		members = append(members, member)
-	}
-	s.state.mu.RUnlock()
-
-	for _, member := range members {
-		s.sendLine(member, line)
-	}
-
-	if logging.DevMode() {
-		s.log.Printf("action=broadcast id=%s room=%s size=%d", session.ID, session.CurrentRoom, len(members))
-	}
-	return nil
-}
-
 func (s *Server) handleDirectMessage(session *ClientSession, text string) bool {
 	trimmed := strings.TrimSpace(text)
 	if !strings.HasPrefix(trimmed, "@") {
@@ -336,6 +218,10 @@ func (s *Server) handleDirectMessage(session *ClientSession, text string) bool {
 	if len(targetToken) < 2 {
 		return false
 	}
+	if !strings.HasPrefix(targetToken, "@pk:") {
+		s.sendLine(session, "direct target must be @pk:<fingerprint>")
+		return true
+	}
 
 	targetNick := strings.TrimPrefix(targetToken, "@")
 	body := strings.TrimSpace(strings.TrimPrefix(trimmed, targetToken))
@@ -349,9 +235,19 @@ func (s *Server) handleDirectMessage(session *ClientSession, text string) bool {
 		return true
 	}
 
-	s.sendLine(session, "[dm -> "+targetNick+"] "+body)
+	s.sendLineMeta(session, "[dm -> "+targetNick+"] "+body, relayLogMeta{
+		Type: "MSG",
+		From: session.Nickname,
+		To:   targetNick,
+		Data: body,
+	})
 	if target.ID != session.ID {
-		s.sendLine(target, "[dm <- "+session.Nickname+"] "+body)
+		s.sendLineMeta(target, "[dm <- "+session.Nickname+"] "+body, relayLogMeta{
+			Type: "MSG",
+			From: session.Nickname,
+			To:   targetNick,
+			Data: body,
+		})
 	}
 	if logging.DevMode() {
 		s.log.Printf("action=dm from=%s to=%s", session.ID, target.ID)
@@ -371,12 +267,22 @@ func (s *Server) findClientByNickname(nick string) *ClientSession {
 }
 
 func (s *Server) sendLine(session *ClientSession, line string) {
+	s.sendLineMeta(session, line, extractLogMetaFromLine(line, session))
+}
+
+func (s *Server) sendLineMeta(session *ClientSession, line string, meta relayLogMeta) {
 	if atomic.LoadInt32(&session.Closed) == 1 {
+		s.logOutboundMeta(meta, "dropped", "closed")
 		return
 	}
+	if logging.DevMode() {
+		s.log.Printf("proto=tx line=%q", line)
+	}
+	s.logOutboundMeta(meta, "delivered", "")
 	select {
 	case session.Outbound <- line:
 	default:
+		s.logOutboundMeta(meta, "dropped", "backpressure")
 		s.disconnect(session)
 	}
 }
@@ -414,81 +320,25 @@ func (s *Server) disconnect(session *ClientSession) {
 		atomic.StoreInt32(&session.Closed, 1)
 		s.removeClient(session)
 		s.clearPending(session.ID)
-		s.leaveRoom(session)
 		close(session.Outbound)
 		_ = session.Conn.Close()
 	})
-}
-
-func (s *Server) leaveRoom(session *ClientSession) {
-	s.state.mu.Lock()
-	if session.CurrentRoom == "" {
-		s.state.mu.Unlock()
-		return
-	}
-	roomName := session.CurrentRoom
-	room, ok := s.state.Rooms[roomName]
-	if ok {
-		delete(room.Members, session.ID)
-		if len(room.Members) == 0 {
-			delete(s.state.Rooms, room.Name)
-		}
-	}
-	session.CurrentRoom = ""
-	s.state.mu.Unlock()
-
-	s.broadcastSystem(roomName, session.Nickname+" left the room")
-}
-
-func (s *Server) broadcastSystem(roomName string, text string) {
-	if roomName == "" {
-		return
-	}
-	msg := protocol.Message{
-		Room:   roomName,
-		Sender: "system",
-		Text:   text,
-	}
-	line := protocol.FormatMessage(msg)
-	size := s.broadcastToRoom(roomName, line)
-	if size > 0 && logging.DevMode() {
-		s.log.Printf("action=system room=%s size=%d text=%s", roomName, size, text)
-	}
-}
-
-func (s *Server) broadcastToRoom(roomName string, line string) int {
-	s.state.mu.RLock()
-	room, ok := s.state.Rooms[roomName]
-	if !ok {
-		s.state.mu.RUnlock()
-		return 0
-	}
-
-	members := make([]*ClientSession, 0, len(room.Members))
-	for _, member := range room.Members {
-		members = append(members, member)
-	}
-	s.state.mu.RUnlock()
-
-	for _, member := range members {
-		s.sendLine(member, line)
-	}
-	return len(members)
 }
 
 func helpText() string {
 	return strings.Join([]string{
 		"Commands:",
 		"/help - show this help",
-		"/list - list rooms",
-		"/join <room> - join or create a room",
-		"/who - list users in current room",
-		"/msg <text> - send message to current room",
+		"/msg @pk:<fingerprint> <text> - send direct message",
 		"/nick <name> - change nickname",
 		"/status <value> - set presence status",
 		"/direct <nickname> - request a direct conversation",
 		"/accept <nickname> - accept a direct request",
 		"/ignore <nickname> - ignore a direct request",
+		"/id - show your identity and WIPE token",
+		"/trust <wipe-token> <alias> - trust a peer",
+		"/trusted - list trusted peers",
+		"/whois <alias> - show trusted peer details",
 		"/panic - wipe state and disconnect",
 		"/quit - disconnect",
 	}, "\n")
@@ -498,7 +348,12 @@ func (s *Server) handlePanic(session *ClientSession) {
 	s.log.Printf("intent=panic id=%s", session.ID)
 	s.clearStatus(session)
 	s.clearPending(session.ID)
-	s.sendLine(session, "[PANIC] state wiped, disconnecting")
+	s.sendLineMeta(session, "[PANIC] state wiped, disconnecting", relayLogMeta{
+		Type: "SYS",
+		From: "system",
+		To:   session.Nickname,
+		Data: "panic",
+	})
 	s.disconnect(session)
 }
 
@@ -552,4 +407,74 @@ func (s *Server) clearPending(sessionID string) {
 			delete(s.state.Pending, targetID)
 		}
 	}
+}
+
+func (s *Server) logInbound(session *ClientSession, line string) {
+	msg := extractLogMetaFromLine(line, session)
+	s.log.Printf("[RELAY][IN] type=%s from=%s to=%s data=%s remote=%s",
+		msg.Type, msg.From, msg.To, msg.Data, session.Conn.RemoteAddr().String())
+}
+
+func (s *Server) logOutboundMeta(msg relayLogMeta, status string, reason string) {
+	suffix := ""
+	if reason != "" {
+		suffix = " reason=" + reason
+	}
+	s.log.Printf("[RELAY][OUT] type=%s from=%s to=%s status=%s%s",
+		msg.Type, msg.From, msg.To, status, suffix)
+}
+
+type relayWireLog struct {
+	Type string
+	From string
+	To   string
+	Data string
+}
+
+func extractWireMessage(line string) relayWireLog {
+	idx := strings.Index(line, wire.Version+"|")
+	if idx < 0 {
+		return relayWireLog{Type: "RAW", From: "-", To: "-", Data: line}
+	}
+	wireLine := line[idx:]
+	msg, err := wire.ParseLine(wireLine)
+	if err != nil {
+		return relayWireLog{Type: "RAW", From: "-", To: "-", Data: line}
+	}
+	return relayWireLog{Type: string(msg.Type), From: msg.From, To: msg.To, Data: msg.Data}
+}
+
+type relayLogMeta struct {
+	Type string
+	From string
+	To   string
+	Data string
+}
+
+func extractLogMetaFromLine(line string, session *ClientSession) relayLogMeta {
+	if strings.Contains(line, wire.Version+"|") {
+		msg := extractWireMessage(line)
+		return relayLogMeta{Type: msg.Type, From: msg.From, To: msg.To, Data: msg.Data}
+	}
+
+	cmd, err := commands.ParseLine(line)
+	if err != nil {
+		return relayLogMeta{Type: "RAW", From: "-", To: "-", Data: line}
+	}
+
+	if cmd.Type == commands.CommandMsg {
+		body := ""
+		if len(cmd.Args) > 0 {
+			body = strings.TrimSpace(cmd.Args[0])
+		}
+		if strings.HasPrefix(body, "@") {
+			fields := strings.Fields(body)
+			target := strings.TrimPrefix(fields[0], "@")
+			text := strings.TrimSpace(strings.TrimPrefix(body, fields[0]))
+			return relayLogMeta{Type: "MSG", From: session.Nickname, To: target, Data: text}
+		}
+		return relayLogMeta{Type: "MSG", From: session.Nickname, To: "-", Data: body}
+	}
+
+	return relayLogMeta{Type: "CMD", From: session.Nickname, To: "-", Data: line}
 }

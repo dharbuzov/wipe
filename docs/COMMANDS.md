@@ -15,26 +15,27 @@ All commands are entered in the client terminal.
 
 - /nick <name>
   - Change nickname at any time.
-
-## Rooms (optional)
-
-- /join <room>
-  - Join or create a room.
-- /list
-  - List known rooms.
-- /who
-  - List users in the current room.
-
-Note: Room chat requires you to be in a room.
+- /id
+  - Print your identity fingerprint, public keys, and WIPE token.
+- /trust <wipe-token> <alias>
+  - Add a trusted peer using a WIPE token.
+- /trusted
+  - List trusted peers and aliases.
+- /whois <alias>
+  - Show full details for a trusted alias.
 
 ## Messaging
 
 - <plain text>
-  - Sent as /msg to the current room.
-- /msg <text>
-  - Send message to the current room.
-- @nickname <text>
+  - Rejected (rooms are disabled; direct messages only).
+- /msg @pk:<fingerprint> <text>
   - Direct message (DM). Delivered only to sender and target.
+- @pk:<fingerprint> <text>
+  - Direct message (DM). Delivered only to sender and target.
+- /msg @alias <text>
+  - Direct message (DM) using a trusted alias.
+- @alias <text>
+  - Direct message (DM) using a trusted alias.
 
 ## Direct intent
 
@@ -53,7 +54,7 @@ Note: Room chat requires you to be in a room.
 ## Safety
 
 - /panic
-  - Wipe client state and disconnect immediately.
+  - Wipe the client's state and disconnect immediately.
 
 ## Help / Exit
 

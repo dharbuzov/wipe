@@ -1,15 +1,15 @@
 # WIPE
 
-WIPE is a privacy-first, ephemeral, relay-based messenger.
+WIPE is a privacy-first, **direct-message only** messenger with a dumb relay and strong client-side crypto.
 
-Core idea: deliver now, wipe immediately.
+Core idea: **deliver now, wipe immediately**.
 
-## Principles
+## Why WIPE
 
-- Ephemeral by design (no history, no persistence)
-- Dumb relays (forward only)
-- Clients handle crypto
-- Terminal-first UX
+- **No history**: nothing is stored, nothing to leak later
+- **Dumb relay**: forwards only, never decrypts
+- **Client-side crypto**: Ed25519 + X25519 + ChaCha20-Poly1305
+- **Terminal-first**: simple CLI workflow
 
 ## Quickstart
 
@@ -31,37 +31,45 @@ Connect to a relay:
 /connect localhost
 ```
 
-Example session:
+## Trust + Message Flow (E2E)
 
+1) On each client, print your identity and token:
 ```
-/nick neon-fox
-/join lobby
-hello everyone
-@sam are you here?
-/status coding
-/direct sam
-/accept sam
-/panic
+/id
 ```
 
-Default port:
-- If no port is provided, the client appends :7331
+2) Exchange tokens out-of-band and trust each other:
+```
+/trust <wipe-token> alice
+```
 
-## Protocol Summary
+3) Send an encrypted DM:
+```
+/msg @alice hello
+```
 
-WIPE-MINI uses one-line messages:
+Notes:
+- **Only direct messages exist** (no rooms).
+- **Unencrypted messages are rejected** by the client.
+- Aliases are local-only; the wire always uses `@pk:<fingerprint>`.
 
+## Protocol + Crypto (Short)
+
+Wire format:
+
+```
 W0|TYPE|FROM|TO|DATA
+```
 
-See full spec: docs/PROTOCOL.md
-
-## Crypto Summary
-
+Crypto summary:
 - X25519 for key agreement
+- HKDF-SHA256 for key derivation
 - ChaCha20-Poly1305 for encryption
-- Optional Ed25519 signatures
+- Ed25519 signatures **required**
 
-See details: docs/ARCHITECTURE.md
+See:
+- `docs/PROTOCOL.md`
+- `docs/CRYPTO.md`
 
 ## Diagrams
 
@@ -76,15 +84,31 @@ sequenceDiagram
     R-->>C: W0|SYS|server|@pk:A|BASE64("ok")
 ```
 
-### Direct Message
+### Token Trust (Client UX)
+
+```mermaid
+sequenceDiagram
+    participant A as Client A
+    participant B as Client B
+    A->>A: /id → wipe_token
+    A-->>B: share wipe_token (OOB)
+    B->>B: /trust <wipe-token> alice
+    B->>B: alias "alice" → pk:...
+```
+
+### Direct Message (Encrypted)
 
 ```mermaid
 sequenceDiagram
     participant A as Client A
     participant R as Relay
     participant B as Client B
-    A->>R: W0|MSG|pk:A|@pk:B|BASE64("hello")
-    R->>B: W0|MSG|pk:A|@pk:B|BASE64("hello")
+    Note over A,B: OOB share WIPE tokens
+    A->>A: shared_secret = X25519(skA, pkB)
+    A->>A: key = HKDF-SHA256(shared_secret, "WIPE-DM-v1")
+    A->>R: W0|MSG|pk:A|@pk:B|BASE64(nonce||ciphertext||tag||sig)
+    R->>B: W0|MSG|pk:A|@pk:B|BASE64(nonce||ciphertext||tag||sig)
+    B->>B: verify sig, decrypt
 ```
 
 ### Panic (optional)
@@ -100,6 +124,7 @@ sequenceDiagram
 
 ## Documentation
 
-- docs/PROTOCOL.md
-- docs/COMMANDS.md
-- docs/ARCHITECTURE.md
+- `docs/PROTOCOL.md`
+- `docs/COMMANDS.md`
+- `docs/ARCHITECTURE.md`
+- `docs/CRYPTO.md`

@@ -51,13 +51,6 @@ func classify(line string) formatResult {
 		return formatResult{line: trimmed, icon: "✓", kind: "success"}
 	}
 
-	if strings.HasPrefix(trimmed, "[") && strings.Contains(trimmed, "] ") {
-		if strings.Contains(trimmed, "] system:") {
-			return formatResult{line: trimmed, icon: "•", kind: "system"}
-		}
-		return formatResult{line: trimmed, icon: "•", kind: "room"}
-	}
-
 	return formatResult{line: trimmed, icon: "•", kind: "system"}
 }
 
@@ -72,9 +65,9 @@ func applyStyle(res formatResult, color bool) string {
 	line := res.line
 	switch res.kind {
 	case "dm-out":
-		return colorize(color, colorMagenta, highlightBracket(line, color))
+		return colorize(color, colorMagenta, line)
 	case "dm-in":
-		return colorize(color, colorCyan, highlightBracket(line, color))
+		return colorize(color, colorCyan, line)
 	case "error":
 		return colorize(color, colorRed, line)
 	case "warn":
@@ -83,33 +76,7 @@ func applyStyle(res formatResult, color bool) string {
 		return colorize(color, colorGreen, line)
 	case "system":
 		return colorize(color, colorDim, line)
-	case "room":
-		return highlightBracket(line, color)
 	default:
 		return line
 	}
-}
-
-func highlightBracket(line string, color bool) string {
-	start := strings.Index(line, "[")
-	end := strings.Index(line, "]")
-	if start != 0 || end == -1 {
-		return line
-	}
-	room := line[start+1 : end]
-	rest := strings.TrimSpace(line[end+1:])
-	if rest == "" {
-		return line
-	}
-
-	coloredRoom := colorize(color, colorBlue, "["+room+"]")
-
-	parts := strings.SplitN(rest, ":", 2)
-	if len(parts) != 2 {
-		return coloredRoom + " " + rest
-	}
-	nick := strings.TrimSpace(parts[0])
-	text := strings.TrimSpace(parts[1])
-	coloredNick := colorize(color, colorBold+colorCyan, nick)
-	return coloredRoom + " " + coloredNick + ": " + text
 }

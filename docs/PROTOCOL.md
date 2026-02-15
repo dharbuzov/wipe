@@ -70,7 +70,7 @@ Only five message types exist:
 | Type | Purpose |
 |---|---|
 | HELLO | Identity announcement |
-| MSG | Chat message (room or DM) |
+| MSG | Direct message (DM) |
 | SYS | System events |
 | ERR | Errors |
 | PING | Keepalive |
@@ -123,9 +123,11 @@ Relay behavior:
 
 W0|MSG|pk:A|@pk:B|BASE64("hello")
 
+Note: The current WIPE client disables plaintext messages and only accepts encrypted payloads.
+
 ### Encrypted (v1)
 
-W0|MSG|pk:A|@pk:B|BASE64(nonce || ciphertext || tag)
+W0|MSG|pk:A|@pk:B|BASE64(nonce || ciphertext || auth_tag || signature)
 
 Relay behavior:
 - If recipient is online -> forward
@@ -134,42 +136,40 @@ Relay behavior:
 
 ---
 
-## Cryptography Details
+## Encrypted Payloads (WIPE v1)
 
-### Key Agreement
+When encryption is enabled, DATA is interpreted as:
 
-For each direct peer:
+```
+BASE64( nonce || ciphertext || auth_tag || signature )
+```
 
-shared_secret = X25519(sk_A, pk_B)
+See `docs/CRYPTO.md` for the full cryptographic specification, key agreement, and signature rules.
 
-- Stored in memory only
-- Can be recomputed at any time
-- Never persisted
+---
 
-### Encryption
+## Trust Tokens (Client UX)
 
-Algorithm: ChaCha20-Poly1305
+Clients exchange a single WIPE token out-of-band to establish trust. The relay is not involved.
 
-For each message:
-- Generate random 96-bit nonce
-- Encrypt plaintext
-- Produce authenticated ciphertext
+Token format:
 
-Payload format:
+```
+wipe1:<base64url(json)>
+```
 
-nonce || ciphertext || auth_tag
+Payload fields:
 
-All encoded as Base64 in DATA.
+```
+{
+  "v": 1,
+  "fp": "pk:<fingerprint>",
+  "ed25519": "<base64(ed25519_public_bytes)>",
+  "x25519": "<base64(x25519_public_bytes)>"
+}
+```
 
-### Authentication (Optional but Recommended)
-
-Messages may be signed using Ed25519:
-
-signature = Sign(sk_A, ciphertext)
-
-Signature may be appended to payload:
-
-DATA = BASE64(nonce || ciphertext || tag || signature)
+Tokens contain only public data and are safe to share over insecure channels.
 
 ---
 
@@ -201,6 +201,14 @@ No numeric error codes. The client simply displays the message.
 W0|PING|pk:A|*|-
 
 Relay may respond with another PING or ignore. Used to keep NAT bindings alive.
+
+---
+
+## Implementation Notes
+
+- Parsing/encoding treats DATA as Base64 for all message types except PING.
+- For PING, DATA must be the literal "-" (no payload).
+- The only supported protocol version is "W0".
 
 ---
 

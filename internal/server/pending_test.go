@@ -46,7 +46,6 @@ func TestPanicClearsState(t *testing.T) {
 	session := s.newSession(c1)
 	s.addClient(session)
 	session.Status = "coding"
-	s.joinRoom(session, "lobby")
 
 	other := s.newSession(c2)
 	s.addClient(other)
@@ -59,11 +58,5 @@ func TestPanicClearsState(t *testing.T) {
 	}
 	if s.hasPending(other.ID, session.ID) {
 		t.Fatalf("expected pending cleared")
-	}
-	if session.CurrentRoom != "" {
-		t.Fatalf("expected room cleared")
-	}
-	if _, ok := s.state.Rooms["lobby"]; ok {
-		t.Fatalf("expected room removed when empty")
 	}
 }
